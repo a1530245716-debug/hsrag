@@ -6,6 +6,22 @@
 
 ---
 
+### 15:20（12-01） | Claude Code | `app/kb_dedupe.py`、`app/kb.py`、`app/server.py`、`app/static/index.html`、`app/static/manual.md` | 重复文档检测与检索排除 | 人反馈：重复文档多、引用不准，想要筛选
+
+- 新增 `kb_dedupe.py`：按整份文档正文指纹（chunks 文本归一化后 MD5）分组，识别内容完全相同的副本。
+- 新接口：
+  - `GET /api/kb/{id}/duplicates`：列出重复组、建议保留项、当前排除项；
+  - `POST /api/kb/{id}/duplicates`：保存 `ignored_paths`，只影响检索，不删除文件。
+- 检索过滤：`kb.search` / `hybrid_search` 在召回后排除 `ignored_paths`，
+  重复副本不再参与重排/引用；标准/快速模式都生效。
+- 前端文件列表增加「🔍 重复文件检测」：显示每组重复、建议保留、勾选“不参与检索”、
+  应用筛选/恢复全部；仅知识库归属人和管理员可用。
+- 本地验证：构造 3 份同内容文档，正确识别 1 组 3 份；排除 2 份后检索不再返回；
+  恢复后返回；UI 扫描/勾选/只保留建议项无 JS 报错。
+- 未部署生产；仅本地验证。
+
+---
+
 ### 14:05（11-27） | Claude Code | `app/server.py` | 修复引用只出 3 条：移除同文档硬上限 | 人问“定位到引用只用 3 个的原理”
 
 - 根因不是 top_k，而是 `trim_by_scores` 里的 `same_doc_keep=3`：

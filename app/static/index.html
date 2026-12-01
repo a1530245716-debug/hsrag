@@ -699,6 +699,12 @@
   <div class="card" style="width:min(920px,96vw);max-height:82vh;display:flex;flex-direction:column">
     <h3 id="filesTitle">知识库文件</h3>
     <div id="filesSummary" style="font-size:12.5px;color:var(--muted);margin:-4px 0 8px"></div>
+    <div id="dupTools" style="display:none;align-items:center;gap:10px;margin:0 0 8px;flex-wrap:wrap">
+      <button class="btn" onclick="scanDuplicates()">🔍 重复文件检测</button>
+      <span id="dupMsg" style="font-size:12px;color:var(--muted)"></span>
+    </div>
+    <div id="dupPanel" style="display:none;max-height:42vh;overflow:auto;border:1px solid var(--line);
+         border-radius:8px;padding:6px 8px;margin-bottom:8px;font-size:12.5px"></div>
     <div id="filesList" style="overflow:auto;flex:1;border:1px solid var(--line);border-radius:8px"></div>
     <div class="foot"><button class="btn" onclick="closeFiles()">关闭</button></div>
   </div>
@@ -2336,8 +2342,14 @@ function fmtSize(n){
   return (n / 1073741824).toFixed(1) + ' GB';
 }
 function closeFiles(){ $('#filesModal').classList.remove('show'); }
+let FILES_KB_ID = '', FILES_KB = null, DUP_GROUPS = [], DUP_IGNORED = [];
 async function openKbFiles(id){
   const kb = (kbs || []).find(x => x.id === id) || cur;
+  FILES_KB_ID = id; FILES_KB = kb;
+  const dt = $('#dupTools');
+  if (dt) dt.style.display = (window.__isAdmin || (kb && kb.mine)) ? 'flex' : 'none';
+  const dp = $('#dupPanel'); if (dp){ dp.style.display='none'; dp.innerHTML=''; }
+  const dm = $('#dupMsg'); if (dm) dm.textContent='';
   $('#filesModal').classList.add('show');
   $('#filesTitle').textContent = '文件列表 · ' + ((kb && kb.name) || id);
   $('#filesSummary').textContent = '正在读取…';
@@ -2377,6 +2389,106 @@ async function openKbFiles(id){
   }catch(e){
     $('#filesList').innerHTML = '<div style="padding:18px;color:#b91c1c">⚠️ ' + esc(e.message) + '</div>';
   }
+}
+
+// ---- 重复文件检测 / 检索排除 ----
+function dupDecode(s){ try{ return decodeURIComponent(s); }catch(e){ return s; } }
+async function scanDuplicates(){
+  if (!FILES_KB_ID) return;
+  const panel = $('#dupPanel'), msg = $('#dupMsg');
+  if (!panel) return;
+  panel.style.display = 'block';
+  panel.innerHTML = '<div style="padding:12px;color:var(--muted)">正在扫描重复文件…</div>';
+  if (msg) msg.textContent = '';
+  try{
+    const d = await api('/api/kb/' + encodeURIComponent(FILES_KB_ID) + '/duplicates', {cache:'no-store'});
+    if (!d || !d.ok){ panel.innerHTML = '<div style="padding:12px;color:#b91c1c">⚠️ ' + esc((d && d.msg) || '扫描失败') + '</div>'; return; }
+    DUP_GROUPS = d.groups || [];
+    DUP_IGNORED = d.ignored || [];
+    renderDupGroups();
+  }catch(e){
+    panel.innerHTML = '<div style="padding:12px;color:#b91c1c">⚠️ ' + esc(e.message || '扫描失败') + '</div>';
+  }
+}
+function renderDupGroups(){
+  const panel = $('#dupPanel'), msg = $('#dupMsg');
+  if (!panel) return;
+  panel.style.display = 'block';
+  if (!DUP_GROUPS.length){
+    panel.innerHTML = '<div style="padding:14px;color:#047857">✅ 没有检测到正文完全相同的重复文件。</div>' +
+      (DUP_IGNORED.length ? '<div style="padding:0 14px 12px"><button class="btn" onclick="clearDupFilter()">恢复全部排除项</button></div>' : '');
+    if (msg) msg.textContent = '未发现重复文档' + (DUP_IGNORED.length ? '（当前有排除项）' : '');
+    return;
+  }
+  if (msg) msg.textContent = '发现 ' + DUP_GROUPS.length + ' 组重复，合计 ' +
+    fmtSize(DUP_GROUPS.reduce((a,g)=>a+(g.wasted_bytes||0),0)) + ' 可省空间';
+  let h = '<div style="padding:6px 4px 10px;color:var(--muted);line-height:1.7">' +
+          '按整份文档正文指纹检测；勾选“不参与检索”的副本仍保留在磁盘和索引中，' +
+          '只是不再参与问答检索，可随时恢复。</div>';
+  DUP_GROUPS.forEach((g, gi) => {
+    const hasIgnored = (g.paths || []).some(x => x.ignored);
+    h += '<div style="border:1px solid var(--line);border-radius:8px;padding:8px;margin-bottom:8px" data-gi="' + gi + '">' +
+         '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:5px">' +
+           '<b style="flex:1;min-width:180px">' + esc((g.paths[0] && g.paths[0].name) || '重复文档') + '</b>' +
+           '<span style="font-size:11.5px;color:#b45309">' + g.count + ' 份 · 可省 ' + fmtSize(g.wasted_bytes || 0) + '</span>' +
+           '<button class="btn" style="padding:2px 8px;font-size:11.5px" onclick="keepDupGroup(' + gi + ')">只保留建议项</button>' +
+         '</div>';
+    (g.paths || []).forEach((p) => {
+      const checked = hasIgnored ? !!p.ignored : (p.path !== g.recommended);
+      const rec = p.path === g.recommended;
+      h += '<label style="display:flex;gap:7px;align-items:flex-start;padding:4px 0;cursor:pointer">' +
+           '<input type="checkbox" class="dupChk" data-path="' + encodeURIComponent(p.path) + '" ' + (checked ? 'checked' : '') + ' style="margin-top:3px">' +
+           '<span style="flex:1;min-width:0;line-height:1.5">' +
+             '<span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(p.path) + '">' +
+               (rec ? '<span style="color:#047857;font-weight:600">★ 建议保留</span> ' : '') +
+               (p.ignored ? '<span style="color:#b45309">⏸ 已排除</span> ' : '') +
+               esc(p.path) +
+             '</span>' +
+             '<span style="font-size:11px;color:var(--muted)">' + fmtSize(p.size || 0) +
+               ' · ' + (p.mtime ? new Date(p.mtime * 1000).toLocaleString() : '') + '</span>' +
+           '</span></label>';
+    });
+    h += '</div>';
+  });
+  h += '<div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;padding:4px 2px">' +
+       '<span style="font-size:11.5px;color:var(--muted);margin-right:auto">勾选后点“应用筛选”，只影响检索</span>' +
+       '<button class="btn" onclick="clearDupFilter()">恢复全部</button>' +
+       '<button class="btn primary" onclick="applyDupFilter()">应用筛选</button></div>';
+  panel.innerHTML = h;
+}
+function keepDupGroup(gi){
+  const box = document.querySelector('#dupPanel [data-gi="' + gi + '"]');
+  if (!box) return;
+  const g = DUP_GROUPS[gi] || {};
+  box.querySelectorAll('input.dupChk').forEach((cb) => {
+    const path = dupDecode(cb.dataset.path || '');
+    cb.checked = path !== g.recommended;
+  });
+}
+async function applyDupFilter(){
+  if (!FILES_KB_ID) return;
+  const checked = Array.from(document.querySelectorAll('#dupPanel input.dupChk:checked'))
+    .map(cb => dupDecode(cb.dataset.path || ''));
+  const inGroups = new Set();
+  (DUP_GROUPS || []).forEach(g => (g.paths || []).forEach(p => inGroups.add(p.path)));
+  DUP_IGNORED.forEach(p => { if (!inGroups.has(p)) checked.push(p); });
+  await saveDupFilter(checked);
+}
+async function clearDupFilter(){
+  await saveDupFilter([]);
+}
+async function saveDupFilter(paths){
+  const msg = $('#dupMsg');
+  try{
+    const d = await api('/api/kb/' + encodeURIComponent(FILES_KB_ID) + '/duplicates', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ignored_paths: paths})
+    });
+    if (!d || !d.ok){ alert((d && d.msg) || '保存失败'); return; }
+    DUP_GROUPS = d.groups || []; DUP_IGNORED = d.ignored || [];
+    renderDupGroups();
+    if (msg) msg.textContent = '已更新检索筛选；' + (paths.length ? '排除 ' + paths.length + ' 个副本' : '已恢复全部');
+  }catch(e){ alert('保存失败：' + (e.message || '网络错误')); }
 }
 
 // ---- 系统参数设置（仅管理员） ----

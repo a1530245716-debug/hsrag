@@ -719,7 +719,15 @@ def search(kb_id, q, topk=8, file_weights=None):
         return None
     if file_weights is None:
         file_weights = _file_weights(kb_id)
-    return ca.query(q, topk=topk, file_weights=file_weights)
+    out = ca.query(q, topk=topk, file_weights=file_weights)
+    try:
+        import kb_dedupe
+        ignored = kb_dedupe.load_ignored(kb_id)
+        if ignored:
+            out = [r for r in (out or []) if (r.get("path") or "").replace("\\", "/") not in ignored]
+    except Exception:
+        pass
+    return out
 
 
 def state(kb_id):
@@ -816,6 +824,13 @@ def hybrid_search(kb_id, q, topk=8, enable_vector=True, enable_rerank=True):
             print(f"[kb] 向量召回跳过: {e}")
 
     results = list(cands.values())
+    try:
+        import kb_dedupe
+        ignored = kb_dedupe.load_ignored(kb_id)
+        if ignored:
+            results = [r for r in results if (r.get("path") or "").replace("\\", "/") not in ignored]
+    except Exception:
+        pass
     # 融合打分: BM25(有则用) 与 vec_score 取强信号(缺失时用对方的均值占位, 简单 RRF)
     if any(r.get("vec_score") for r in results) and enable_vector:
         b25_max = max((r["score"] for r in results if r.get("score")), default=1.0)

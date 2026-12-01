@@ -22,7 +22,7 @@ from pydantic import BaseModel
 APP_DIR = Path(__file__).parent
 sys.path.insert(0, str(APP_DIR))
 import indexer, kb, llm, auth, fallback, planner, users, qa_log, cache, imgserve, mailer, system_settings
-import module_router
+import module_router, kb_dedupe
 import feedback_store
 import eval_store
 import kb_weights
@@ -1841,6 +1841,41 @@ class KbOwnerIn(BaseModel):
 
 class KbWeightsIn(BaseModel):
     weights: dict = {}       # {文件相对路径: 0.5~2.0}; 1.0 不存
+
+
+@app.get("/api/kb/{kb_id}/duplicates")
+def kb_duplicates_get(kb_id: str, request: Request):
+    """扫描整份文档内容相同的重复副本（只读，不删除文件）。"""
+    kb_ = indexer.get_kb(kb_id)
+    if not kb_:
+        return JSONResponse({"ok": False, "msg": "知识库不存在"}, status_code=404)
+    u = _current_user(request)
+    if not users.resolve_owner_of_kb(kb_, u):
+        return JSONResponse({"ok": False, "msg": "只有知识库归属人或管理员可以查看重复文件"},
+                            status_code=403)
+    try:
+        return {"ok": True, **kb_dedupe.scan(kb_id)}
+    except Exception as e:
+        return JSONResponse({"ok": False, "msg": f"扫描失败: {type(e).__name__}: {e}"},
+                            status_code=500)
+
+
+@app.post("/api/kb/{kb_id}/duplicates")
+def kb_duplicates_set(kb_id: str, body: KbDupIn, request: Request):
+    """设置重复副本“不参与检索”；文件本身保留，可随时恢复。"""
+    kb_ = indexer.get_kb(kb_id)
+    if not kb_:
+        return JSONResponse({"ok": False, "msg": "知识库不存在"}, status_code=404)
+    u = _current_user(request)
+    if not users.resolve_owner_of_kb(kb_, u):
+        return JSONResponse({"ok": False, "msg": "只有知识库归属人或管理员可以设置"},
+                            status_code=403)
+    try:
+        clean = kb_dedupe.save_ignored(kb_id, body.ignored_paths)
+        return {"ok": True, "ignored_paths": clean, **kb_dedupe.scan(kb_id)}
+    except Exception as e:
+        return JSONResponse({"ok": False, "msg": f"保存失败: {type(e).__name__}: {e}"},
+                            status_code=500)
 
 
 @app.get("/api/kb/{kb_id}/weights")
