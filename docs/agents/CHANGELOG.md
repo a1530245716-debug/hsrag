@@ -6,6 +6,14 @@
 
 ---
 
+### 13:40（12-03） | Claude Code | `app/defense_log.py` | 答辩记录排除 0 题场次 | 人反馈逐题详情像没数据
+
+- 生产存在只点了「开始」、没有答题的会话；列表里显示 0/0 题，点详情自然没有逐题内容。
+- `defense_log.query` 只返回真正答过题的场次（qa 非空）；答过的记录仍完整显示。
+- 配合 `#recDetailModal z-index:100` 修复被 hub 遮挡；生产验证详情在 hub 之上。
+
+---
+
 ### 13:30（12-03） | Claude Code | `app/static/index.html` | 修复逐题详情被统计 hub 遮挡 | 人反馈：查看逐题详情不行，像层级问题
 
 - 根因：`#recDetailModal` 在 DOM 中位于 `#hubModal` 之前，二者原本都是 `z-index:10`；

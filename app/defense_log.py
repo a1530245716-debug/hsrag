@@ -174,6 +174,10 @@ def query(days=30, page=1, page_size=15, q="", uid=""):
             qa.append({"index": idx + 1, "q": ans.get("q", ""), "a": ans.get("a", ""),
                        "reference": ex.get("reference", ""), "basis": ex.get("basis", ""),
                        "diagnosis": di.get("text", "")})
+        # 只展示真正答过题的场次；只点了开始、0 题的场次没有逐题内容，
+        # 留在列表里会让人以为“详情没数据”。
+        if not qa:
+            continue
         if qn:
             hay = " ".join([str(meta.get("ppt_name") or ""), str(meta.get("keywords") or ""),
                             " ".join((x.get("q") or "") + " " + (x.get("a") or "") for x in qa)]).lower()
