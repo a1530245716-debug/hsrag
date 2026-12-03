@@ -11,6 +11,9 @@
 - 生产存在只点了「开始」、没有答题的会话；列表里显示 0/0 题，点详情自然没有逐题内容。
 - `defense_log.query` 只返回真正答过题的场次（qa 非空）；答过的记录仍完整显示。
 - 配合 `#recDetailModal z-index:100` 修复被 hub 遮挡；生产验证详情在 hub 之上。
+- **13:45 已部署同 tag `20261203-records`（重建镜像）**：health 200；
+  `/api/admin/records/defense?days=90` 只返回 4 场真正答过题的记录（0 题场次已过滤），
+  详情弹窗 z-index=100，位于 hub 之上。
 
 ---
 
