@@ -1127,10 +1127,10 @@
 
 <!-- 本次更新提示：每个账号每个版本一次 -->
 <div class="modal" id="releaseModal">
-  <div class="card" style="width:min(560px,94vw)">
+  <div class="card" style="width:min(620px,94vw);max-height:88vh;display:flex;flex-direction:column">
     <h3 id="releaseTitle">🆕 本次更新</h3>
     <div id="releaseMeta" style="font-size:12px;color:var(--muted);margin:-4px 0 10px"></div>
-    <ul id="releaseItems" style="font-size:13px;line-height:1.8;color:#334155;margin:0 0 4px;padding-left:20px;white-space:pre-wrap"></ul>
+    <ul id="releaseItems" style="font-size:13px;line-height:1.8;color:#334155;margin:0 0 4px;padding-left:20px;white-space:pre-wrap;overflow:auto;max-height:62vh"></ul>
     <div class="foot">
       <button class="btn primary" onclick="closeRelease()">知道了</button>
     </div>
