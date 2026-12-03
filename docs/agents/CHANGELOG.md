@@ -6,6 +6,15 @@
 
 ---
 
+### 13:30（12-03） | Claude Code | `app/static/index.html` | 修复逐题详情被统计 hub 遮挡 | 人反馈：查看逐题详情不行，像层级问题
+
+- 根因：`#recDetailModal` 在 DOM 中位于 `#hubModal` 之前，二者原本都是 `z-index:10`；
+  同层级下后出现的 hub 盖住了详情弹窗，所以看起来“点了没反应/被挡住”。
+- 已给 `#recDetailModal` 单独设置 `z-index:100`，高于统计与反馈 hub。
+- 部署后验证：在生产点开答辩记录详情，弹窗在 hub 之上，可正常查看/滚动/关闭。
+
+---
+
 ### 13:15（12-03） | Claude Code | `app/static/index.html`、`app/static/manual.md` | 问答/答辩记录并入统计与反馈 | 人反馈：答辩记录没数据、记录应属于统计范畴
 
 - 「🧾 问答/答辩记录」从更多菜单移除，改为「📊 统计与反馈」的第五个标签；

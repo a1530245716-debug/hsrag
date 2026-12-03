@@ -179,6 +179,8 @@
   #inputbar button { padding:10px 20px; }
   .empty { color:var(--muted); text-align:center; margin-top:60px; font-size:14px; }
   .modal { position:fixed; inset:0; background:rgba(0,0,0,.35); display:none; align-items:center; justify-content:center; z-index:10; }
+  /* 逐题详情在统计与反馈 hub 之上，否则同 z-index 下会被后出现的 hub 盖住 */
+  #recDetailModal { z-index: 100; }
   .modal.show { display:flex; }
   .modal .card { background:#fff; border-radius:12px; padding:20px; width:560px; max-width:92vw; max-height:80vh;
                  display:flex; flex-direction:column; }
