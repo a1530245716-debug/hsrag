@@ -645,7 +645,6 @@
           <div id="hubItem" onclick="openHub();closeMoreMenu()">📊 统计与反馈</div>
           <div id="kbWeightsItem" style="display:none" onclick="openKbWeights();closeMoreMenu()">⚖️ 文件权重</div>
           <div id="userMgmtItem" style="display:none" onclick="openUsers();closeMoreMenu()">👥 用户管理</div>
-          <div id="recordsItem" style="display:none" onclick="openRecords();closeMoreMenu()">🧾 问答/答辩记录</div>
           <div onclick="openDoc();closeMoreMenu()">📖 使用文档</div>
           <div id="sysCfgItem" onclick="openSysCfg();closeMoreMenu()">⚙ 系统参数设置</div>
 <div onclick="clearAnswerCache()">🧹 清空答案缓存</div>
@@ -914,12 +913,14 @@
       <button class="hubtab" data-hub="feedback" onclick="switchHub('feedback')">📝 用户反馈</button>
       <button class="hubtab" data-hub="candidates" onclick="switchHub('candidates')">📋 测试集候选</button>
       <button class="hubtab" data-hub="submit" onclick="switchHub('submit')">💬 提交反馈</button>
+      <button class="hubtab" data-hub="records" onclick="switchHub('records')">🧾 问答/答辩记录</button>
     </div>
     <div class="hubbody">
       <div class="hubpane" id="hubStatsPane"></div>
       <div class="hubpane" id="hubFeedbackPane" style="display:none"></div>
       <div class="hubpane" id="hubCandidatesPane" style="display:none"></div>
       <div class="hubpane" id="hubSubmitPane" style="display:none"></div>
+      <div class="hubpane" id="hubRecordsPane" style="display:none"></div>
     </div>
   </div>
 </div>
@@ -1646,8 +1647,6 @@ function renderMe(){
   $('#meName').textContent = u.name ? ('👤 ' + u.name + (isAdmin ? '（管理员）' : '')) : '';
   const vu = $('#userMgmtItem');
   if (vu) vu.style.display = isAdmin ? 'block' : 'none';
-  const rec = $('#recordsItem');
-  if (rec) rec.style.display = isAdmin ? 'block' : 'none';
   const qs = $('#qaStatsItem');
   if (qs) qs.style.display = isAdmin ? 'block' : 'none';
   // 用户反馈列表含其他用户的意见，只给管理员看
@@ -2066,6 +2065,7 @@ function initHub(){
     ['hubFeedbackPane', 'fbAdminModal'],
     ['hubCandidatesPane', 'evalModal'],
     ['hubSubmitPane', 'fbModal'],
+    ['hubRecordsPane', 'recordsModal'],
   ];
   moves.forEach(([pane, id]) => {
     const wrap = document.getElementById(id);
@@ -2075,6 +2075,11 @@ function initHub(){
     if (card) dest.appendChild(card);
     wrap.remove();
   });
+  const recPane = document.getElementById('hubRecordsPane');
+  if (recPane){
+    const h3 = recPane.querySelector('.card > h3');
+    if (h3) h3.remove();
+  }
   addHubPager('fbAdminList', 'fbPager');
   addHubPager('evalList', 'evalPager');
 }
@@ -2108,7 +2113,8 @@ function switchHub(tab){
   if (!$('#hubModal')) return;
   document.querySelectorAll('#hubTabs .hubtab').forEach(b => b.classList.toggle('on', b.dataset.hub === tab));
   const map = {stats:'hubStatsPane', feedback:'hubFeedbackPane',
-               candidates:'hubCandidatesPane', submit:'hubSubmitPane'};
+               candidates:'hubCandidatesPane', submit:'hubSubmitPane',
+               records:'hubRecordsPane'};
   Object.entries(map).forEach(([k, id]) => {
     const p = document.getElementById(id);
     if (p) p.style.display = (k === tab) ? 'block' : 'none';
@@ -2116,6 +2122,7 @@ function switchHub(tab){
   if (tab === 'stats') loadQaStats();
   else if (tab === 'feedback') loadFeedbackAdmin();
   else if (tab === 'candidates') loadEvalCandidates();
+  else if (tab === 'records') loadRecords();
 }
 function closeHub(){ const h = $('#hubModal'); if (h) h.classList.remove('show'); }
 
@@ -2533,12 +2540,7 @@ function recKbName(id){
   const k = (kbs || []).find(x => x.id === id);
   return k ? k.name : (id || '');
 }
-function openRecords(){
-  $('#recordsModal').classList.add('show');
-  document.querySelectorAll('#recordsModal .qtab').forEach(b => b.classList.toggle('on', b.dataset.rec === 'qa'));
-  REC_TYPE = 'qa'; REC_PAGE = 1; REC_Q = ($('#recQ') || {}).value || '';
-  loadRecords();
-}
+function openRecords(){ openHub('records'); }
 function switchRecType(type){
   REC_TYPE = (type === 'defense') ? 'defense' : 'qa';
   REC_PAGE = 1;
@@ -3769,6 +3771,7 @@ function closeModal(id){
   // 旧的统计/反馈/候选/提交弹窗已搬进 hub，关闭它们 = 关闭 hub
   if (['qaModal','fbAdminModal','evalModal','fbModal'].includes(id)){ closeHub(); return; }
   if (['myKeyModal','llmModal'].includes(id)){ closeSysCfg(); return; }
+  if (id === 'recordsModal'){ closeHub(); return; }
   const el = document.getElementById(id);
   if (el) el.classList.remove('show');
 }
