@@ -1402,7 +1402,7 @@ let AUTH = {enabled:false, authenticated:true};
 // 服务器能不能联网：不能就隐藏「联网搜索回答」，只留模型直答
 let WEB_SEARCH_ON = true;
 
-function esc(s){ return (s||"").replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
 
 // ---- 每个标签页独立的登录态 ----
 // cookie 是同域名共享的，同一浏览器开两个标签页登录不同账号会互相顶掉。
