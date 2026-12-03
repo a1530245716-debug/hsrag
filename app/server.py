@@ -1865,6 +1865,10 @@ class KbWeightsIn(BaseModel):
     weights: dict = {}       # {文件相对路径: 0.5~2.0}; 1.0 不存
 
 
+class KbDupIn(BaseModel):
+    ignored_paths: list = []
+
+
 @app.get("/api/kb/{kb_id}/duplicates")
 def kb_duplicates_get(kb_id: str, request: Request):
     """扫描整份文档内容相同的重复副本（只读，不删除文件）。"""
