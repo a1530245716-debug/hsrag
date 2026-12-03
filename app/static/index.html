@@ -645,6 +645,7 @@
           <div id="hubItem" onclick="openHub();closeMoreMenu()">📊 统计与反馈</div>
           <div id="kbWeightsItem" style="display:none" onclick="openKbWeights();closeMoreMenu()">⚖️ 文件权重</div>
           <div id="userMgmtItem" style="display:none" onclick="openUsers();closeMoreMenu()">👥 用户管理</div>
+          <div id="recordsItem" style="display:none" onclick="openRecords();closeMoreMenu()">🧾 问答/答辩记录</div>
           <div onclick="openDoc();closeMoreMenu()">📖 使用文档</div>
           <div id="sysCfgItem" onclick="openSysCfg();closeMoreMenu()">⚙ 系统参数设置</div>
 <div onclick="clearAnswerCache()">🧹 清空答案缓存</div>
@@ -707,6 +708,39 @@
          border-radius:8px;padding:6px 8px;margin-bottom:8px;font-size:12.5px"></div>
     <div id="filesList" style="overflow:auto;flex:1;border:1px solid var(--line);border-radius:8px"></div>
     <div class="foot"><button class="btn" onclick="closeFiles()">关闭</button></div>
+  </div>
+</div>
+
+<!-- 管理员：问答 / 答辩记录 -->
+<div class="modal" id="recordsModal">
+  <div class="card" style="width:min(1040px,97vw);max-height:90vh;display:flex;flex-direction:column">
+    <h3>🧾 问答 / 答辩记录</h3>
+    <div class="qtabs" style="margin-bottom:10px">
+      <button class="qtab on" data-rec="qa" onclick="switchRecType('qa')">💬 用户问答</button>
+      <button class="qtab" data-rec="defense" onclick="switchRecType('defense')">🎓 模拟答辩</button>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+      <select id="recDays" onchange="REC_DAYS=this.value;REC_PAGE=1;loadRecords()" style="padding:6px 8px;border:1px solid var(--line);border-radius:6px;font-size:12.5px">
+        <option value="7">最近 7 天</option><option value="30" selected>最近 30 天</option><option value="90">最近 90 天</option>
+      </select>
+      <input id="recQ" type="text" placeholder="搜索问题 / 回答 / 用户…" onkeydown="if(event.key==='Enter'){REC_Q=this.value;REC_PAGE=1;loadRecords()}"
+             style="flex:1;min-width:180px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;font-size:12.5px">
+      <button class="btn" onclick="REC_Q=$('#recQ').value;REC_PAGE=1;loadRecords()">搜索</button>
+      <button class="btn" onclick="loadRecords()">刷新</button>
+      <span id="recSummary" style="font-size:12px;color:var(--muted);margin-left:auto"></span>
+    </div>
+    <div id="recordsList" style="overflow:auto;flex:1;border:1px solid var(--line);border-radius:8px;padding:4px 8px"></div>
+    <div id="recordsPager" class="hubpager" style="margin-top:8px"></div>
+    <div class="foot"><button class="btn" onclick="closeModal('recordsModal')">关闭</button></div>
+  </div>
+</div>
+
+<!-- 记录详情 -->
+<div class="modal" id="recDetailModal">
+  <div class="card" style="width:min(980px,97vw);max-height:90vh;display:flex;flex-direction:column">
+    <h3 id="recDetailTitle">记录详情</h3>
+    <div id="recDetailBody" style="overflow:auto;flex:1;font-size:13px;line-height:1.75"></div>
+    <div class="foot"><button class="btn" onclick="closeModal('recDetailModal')">关闭</button></div>
   </div>
 </div>
 
@@ -1612,6 +1646,8 @@ function renderMe(){
   $('#meName').textContent = u.name ? ('👤 ' + u.name + (isAdmin ? '（管理员）' : '')) : '';
   const vu = $('#userMgmtItem');
   if (vu) vu.style.display = isAdmin ? 'block' : 'none';
+  const rec = $('#recordsItem');
+  if (rec) rec.style.display = isAdmin ? 'block' : 'none';
   const qs = $('#qaStatsItem');
   if (qs) qs.style.display = isAdmin ? 'block' : 'none';
   // 用户反馈列表含其他用户的意见，只给管理员看
@@ -2489,6 +2525,122 @@ async function saveDupFilter(paths){
     renderDupGroups();
     if (msg) msg.textContent = '已更新检索筛选；' + (paths.length ? '排除 ' + paths.length + ' 个副本' : '已恢复全部');
   }catch(e){ alert('保存失败：' + (e.message || '网络错误')); }
+}
+
+// ---- 管理员：用户问答 / 模拟答辩详细记录 ----
+let REC_TYPE = 'qa', REC_PAGE = 1, REC_DAYS = 30, REC_Q = '', REC_ITEMS = [], REC_TOTAL = 0;
+function recKbName(id){
+  const k = (kbs || []).find(x => x.id === id);
+  return k ? k.name : (id || '');
+}
+function openRecords(){
+  $('#recordsModal').classList.add('show');
+  document.querySelectorAll('#recordsModal .qtab').forEach(b => b.classList.toggle('on', b.dataset.rec === 'qa'));
+  REC_TYPE = 'qa'; REC_PAGE = 1; REC_Q = ($('#recQ') || {}).value || '';
+  loadRecords();
+}
+function switchRecType(type){
+  REC_TYPE = (type === 'defense') ? 'defense' : 'qa';
+  REC_PAGE = 1;
+  document.querySelectorAll('#recordsModal .qtab').forEach(b => b.classList.toggle('on', b.dataset.rec === REC_TYPE));
+  loadRecords();
+}
+function recPage(delta){ REC_PAGE += delta; loadRecords(); }
+async function loadRecords(){
+  const box = $('#recordsList'); if (!box) return;
+  const pager = $('#recordsPager');
+  box.innerHTML = '<div style="padding:18px;color:var(--muted)">加载中…</div>';
+  if (pager) pager.innerHTML = '';
+  const days = $('#recDays') ? $('#recDays').value : REC_DAYS;
+  const q = $('#recQ') ? $('#recQ').value.trim() : REC_Q;
+  REC_DAYS = days; REC_Q = q;
+  try{
+    const d = await api('/api/admin/records/' + (REC_TYPE === 'defense' ? 'defense' : 'qa') +
+      '?days=' + encodeURIComponent(days) + '&page=' + REC_PAGE + '&page_size=15&q=' + encodeURIComponent(q));
+    if (!d || !d.ok){ box.innerHTML = '<div style="padding:18px;color:#b91c1c">⚠️ ' + esc((d && d.msg) || '加载失败') + '</div>'; return; }
+    REC_ITEMS = d.items || []; REC_TOTAL = d.total || 0;
+    renderRecords();
+  }catch(e){ box.innerHTML = '<div style="padding:18px;color:#b91c1c">⚠️ ' + esc(e.message || '加载失败') + '</div>'; }
+}
+function renderRecords(){
+  const box = $('#recordsList'), pager = $('#recordsPager'), sum = $('#recSummary');
+  if (!box) return;
+  if (!REC_ITEMS.length){ box.innerHTML = '<div class="empty2" style="padding:24px">没有符合条件的记录</div>'; if (sum) sum.textContent = '共 0 条'; return; }
+  const pages = Math.max(1, Math.ceil(REC_TOTAL / 15));
+  REC_PAGE = Math.min(REC_PAGE, pages);
+  if (sum) sum.textContent = '共 ' + REC_TOTAL + ' 条 · 第 ' + REC_PAGE + '/' + pages + ' 页';
+  box.innerHTML = REC_ITEMS.map((it, i) => {
+    const ts = it.ts ? new Date(it.ts * 1000).toLocaleString('zh-CN', {hour12:false}) : '';
+    if (REC_TYPE === 'defense'){
+      const mode = it.mode === 'exam' ? '答辩模式' : '练习模式';
+      const first = it.first_question || '';
+      return '<div class="fbfeed" style="margin:8px 0">' +
+        '<div class="h"><span class="k content">模拟答辩</span><span>' + esc(it.user || '匿名') + '</span>' +
+        '<span>' + esc(mode) + '</span><span>' + esc(it.difficulty || '') + '</span><span>' + esc(ts) + '</span></div>' +
+        '<div class="q"><b>来源：</b>' + esc(it.source === 'keywords' ? ('关键词：' + (it.keywords || '')) : ('PPT：' + (it.ppt_name || ''))) +
+        ' · 已答 ' + (it.answered || 0) + '/' + (it.total || 0) + ' 题</div>' +
+        '<div class="a" style="max-height:80px;overflow:hidden;white-space:pre-wrap">' + esc(first).slice(0, 500) + '</div>' +
+        '<div class="ops"><button class="btn" style="padding:2px 10px;font-size:12px" onclick="showRecDetail(' + i + ')">查看逐题详情</button></div></div>';
+    }
+    const ans = (it.answer || it.answer_head || '').replace(/\s+/g, ' ');
+    const vote = it.vote === 1 ? ' 👍' : (it.vote === -1 ? ' 👎' : '');
+    return '<div class="fbfeed" style="margin:8px 0">' +
+      '<div class="h"><span class="k improve">用户问答</span><span>' + esc(it.user || '匿名') + '</span>' +
+      '<span>' + esc(ts) + '</span><span>' + esc(recKbName(it.kb)) + '</span>' +
+      '<span>' + (it.hits || 0) + ' 命中 · ' + (it.ms || 0) + 'ms' + vote + '</span></div>' +
+      '<div class="q"><b>Q：</b>' + esc(it.q || '') + '</div>' +
+      '<div class="a" style="max-height:80px;overflow:hidden;white-space:pre-wrap">' + esc(ans).slice(0, 500) + '</div>' +
+      '<div class="ops"><button class="btn" style="padding:2px 10px;font-size:12px" onclick="showRecDetail(' + i + ')">查看详情</button></div></div>';
+  }).join('');
+  if (pager) pager.innerHTML = pagerHtml(REC_PAGE, pages, REC_TOTAL, 'recPage');
+}
+function recPretty(obj){
+  if (!obj) return '';
+  if (typeof obj === 'string') return obj;
+  try{ return JSON.stringify(obj, null, 2); }catch(e){ return String(obj); }
+}
+function showRecDetail(i){
+  const it = REC_ITEMS[i]; if (!it) return;
+  const body = $('#recDetailBody'), title = $('#recDetailTitle');
+  if (!body) return;
+  const ts = it.ts ? new Date(it.ts * 1000).toLocaleString('zh-CN', {hour12:false}) : '';
+  let h = '<div style="color:var(--muted);font-size:12px;margin-bottom:10px">' + esc(ts) + ' · ' + esc(it.user || '匿名') + '</div>';
+  if (REC_TYPE === 'defense'){
+    if (title) title.textContent = '🎓 模拟答辩详情';
+    h += '<div class="box" style="margin-bottom:10px"><b>模式：</b>' + esc(it.mode === 'exam' ? '答辩模式' : '练习模式') +
+      ' · <b>难度：</b>' + esc(it.difficulty || '') + ' · <b>知识库：</b>' + esc(it.kb_name || it.kb_id || '') +
+      '<br><b>来源：</b>' + esc(it.source === 'keywords' ? ('关键词 ' + (it.keywords || '')) : ('PPT ' + (it.ppt_name || ''))) +
+      '<br><b>进度：</b>' + (it.answered || 0) + '/' + (it.total || 0) + ' 题</div>';
+    (it.qa || []).forEach(qa => {
+      h += '<div style="border-top:1px solid var(--line);padding:9px 0">' +
+        '<div style="font-weight:600">第 ' + qa.index + ' 题</div>' +
+        '<div style="margin:4px 0"><b>问：</b><span style="white-space:pre-wrap">' + esc(qa.q) + '</span></div>' +
+        '<div style="margin:4px 0"><b>学员回答：</b><span style="white-space:pre-wrap">' + esc(qa.a || '（未回答）') + '</span></div>' +
+        (qa.reference ? '<div style="margin:4px 0;color:#1e3a8a"><b>参考答案：</b><span style="white-space:pre-wrap">' + esc(qa.reference) + '</span></div>' : '') +
+        (qa.diagnosis ? '<div style="margin:4px 0;color:#92400e"><b>诊断：</b><span style="white-space:pre-wrap">' + esc(qa.diagnosis) + '</span></div>' : '') +
+        '</div>';
+    });
+    if (it.report) h += '<div style="border-top:1px solid var(--line);padding:9px 0"><b>评分报告：</b><pre style="white-space:pre-wrap;font-size:12px">' + esc(recPretty(it.report)) + '</pre></div>';
+    if (it.analysis) h += '<div style="border-top:1px solid var(--line);padding:9px 0"><b>逐题解析：</b><pre style="white-space:pre-wrap;font-size:12px">' + esc(recPretty(it.analysis)) + '</pre></div>';
+  } else {
+    if (title) title.textContent = '💬 用户问答详情';
+    h += '<div class="box" style="margin-bottom:10px"><b>用户：</b>' + esc(it.user || '匿名') +
+      ' · <b>知识库：</b>' + esc(recKbName(it.kb)) + '<br><b>耗时：</b>' + (it.ms || 0) + 'ms · <b>命中：</b>' + (it.hits || 0) +
+      ' · <b>来源：</b>' + esc(it.source_type || '') + ' · <b>兜底：</b>' + (it.fallback ? '是' : '否') +
+      (it.vote ? '<br><b>反馈：</b>' + (it.vote === 1 ? '👍 有用' : '👎 没用') + (it.fb_comment ? ' · ' + esc(it.fb_comment) : '') : '') + '</div>';
+    h += '<div style="margin:8px 0"><b>问题：</b><span style="white-space:pre-wrap">' + esc(it.q || '') + '</span></div>';
+    h += '<div style="margin:8px 0"><b>回答：</b><span style="white-space:pre-wrap">' + esc(it.answer || it.answer_head || '（旧记录未保存完整回答）') + '</span></div>';
+    if ((it.sources || []).length){
+      h += '<div style="margin-top:10px"><b>引用：</b></div>';
+      it.sources.forEach((s, j) => {
+        h += '<div style="border-top:1px solid var(--line);padding:6px 0"><b>[' + (j + 1) + '] ' + esc(s.path || '') + '</b>' +
+          '<span style="font-size:11px;color:var(--muted)"> 分数 ' + esc(s.score || '') + (s.rerank_score != null ? ' / 重排 ' + esc(s.rerank_score) : '') + '</span>' +
+          '<div style="color:#475569;white-space:pre-wrap">' + esc(s.text || '') + '</div></div>';
+      });
+    }
+  }
+  body.innerHTML = h;
+  $('#recDetailModal').classList.add('show');
 }
 
 // ---- 系统参数设置（仅管理员） ----
@@ -5185,7 +5337,7 @@ initHub();
 initSysCfg();
 initAuth().then(ok => { if (ok) boot(); });
 // 点击弹窗遮罩关闭
-['llmModal','docModal','myKeyModal','fbModal','fbAdminModal','evalModal','kbWeightsModal','hubModal'].forEach(id => {
+['llmModal','docModal','myKeyModal','fbModal','fbAdminModal','evalModal','kbWeightsModal','hubModal','recordsModal','recDetailModal'].forEach(id => {
   const el = document.getElementById(id);
   if (el) el.addEventListener('click', e => { if (e.target === el) el.classList.remove('show'); });
 });

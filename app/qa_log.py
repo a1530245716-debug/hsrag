@@ -80,6 +80,15 @@ def record(q, kb_id="", user=None, answer="", sources=None, source_type="kb",
             "fallback": bool(fallback),
             "answer_len": len(answer or ""),
             "answer_head": (answer or "")[:200],
+            # 管理员可查看详细记录；只存问答日志，不额外落敏感内容
+            "answer": (answer or "")[:8000],
+            "sources": [
+                {"path": (s or {}).get("path", ""),
+                 "score": (s or {}).get("score", 0),
+                 "rerank_score": (s or {}).get("rerank_score"),
+                 "text": ((s or {}).get("text_full") or (s or {}).get("text") or "")[:300]}
+                for s in (sources or [])[:8]
+            ],
             "ms": int(ms),
             "model": model,
         }
@@ -189,6 +198,39 @@ def stats(days=7, uid=None):
         "worst": worst[:10],
         "fallback_questions": [a.get("q") for a in asks if a.get("fallback")][:10],
     }
+
+
+def query(days=30, page=1, page_size=15, q="", uid="", kb=""):
+    """管理员详细问答记录：分页、可按问题/用户/知识库筛选。"""
+    asks, fbs = [], {}
+    for r in _iter(days):
+        if r.get("t") == "ask":
+            asks.append(r)
+        elif r.get("t") == "fb":
+            fbs[r.get("id")] = r
+    qn = (q or "").strip().lower()
+    out = []
+    for a in asks:
+        if uid and a.get("uid") != uid:
+            continue
+        if kb and a.get("kb") != kb:
+            continue
+        if qn:
+            hay = ((a.get("q") or "") + " " + (a.get("answer") or a.get("answer_head") or "")).lower()
+            if qn not in hay:
+                continue
+        item = dict(a)
+        fb = fbs.get(a.get("id")) or {}
+        item["vote"] = fb.get("vote")
+        item["fb_comment"] = fb.get("comment", "")
+        out.append(item)
+    out.sort(key=lambda x: x.get("ts", 0), reverse=True)
+    total = len(out)
+    page = max(1, int(page or 1))
+    page_size = max(1, min(100, int(page_size or 15)))
+    start = (page - 1) * page_size
+    return {"total": total, "page": page, "page_size": page_size,
+            "items": out[start:start + page_size]}
 
 
 def load(days=7, limit=200):

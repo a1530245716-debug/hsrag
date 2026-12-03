@@ -6,6 +6,20 @@
 
 ---
 
+### 16:40（12-03） | Claude Code | 多个文件 | 详细问答/答辩记录 + 重复文档筛选，准备上线 | 人要求：记录要详细、管理员可查，并上线生产
+
+- `qa_log.record` 新增完整 `answer` 和 `sources`（路径/分数/300 字片段）；旧记录仍只有摘要。
+- 新接口 `GET /api/admin/records/qa`：按天/页码/关键字/用户/知识库筛选，管理员查看完整问答。
+- 新 `defense_log.py`：记录答辩 session、逐题 Q/A、参考答案、逐题诊断、报告/解析；
+  新接口 `GET /api/admin/records/defense`，按场聚合、分页/搜索。
+- 答辩开始记录实际操作人（以前 uid 写死 anon），管理员可按用户查。
+- 前端新增管理员菜单「🧾 问答/答辩记录」：用户问答/模拟答辩两个标签、7/30/90 天、搜索、分页、详情。
+- 同时带上本地的重复文档检测/排除、同文档 3 条上限移除、泛型澄清等改动。
+- 本地测试：QA API 468 条、分页 3 条正常；伪造答辩场次 API/详情正常；UI 列表/详情无 JS 报错。
+- release_notes 版本改为 `20261203-records`，准备按该 tag 上线。
+
+---
+
 ### 15:20（12-01） | Claude Code | `app/kb_dedupe.py`、`app/kb.py`、`app/server.py`、`app/static/index.html`、`app/static/manual.md` | 重复文档检测与检索排除 | 人反馈：重复文档多、引用不准，想要筛选
 
 - 新增 `kb_dedupe.py`：按整份文档正文指纹（chunks 文本归一化后 MD5）分组，识别内容完全相同的副本。

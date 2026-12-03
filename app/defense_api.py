@@ -79,7 +79,7 @@ def get_session(sid):
 
 
 def new_session(uid, ppt_meta, mode="practice", total=None, kb_id="",
-                difficulty="basic", material=None, keywords="", source="ppt"):
+                difficulty="basic", material=None, keywords="", source="ppt", user=None):
     sid = uuid.uuid4().hex[:16]
     mode = mode if mode in MODES else "practice"
     difficulty = difficulty if difficulty in DIFFICULTIES else "basic"
@@ -104,8 +104,15 @@ def new_session(uid, ppt_meta, mode="practice", total=None, kb_id="",
             "started": time.strftime("%Y-%m-%d %H:%M"),
             "ts": time.time(),
             "done": False,
+            "user": user or {"id": uid, "name": ""},
         }
-    return _SESS[sid]
+    sess = _SESS[sid]
+    try:
+        import defense_log
+        defense_log.log_session(sess, user or sess["user"])
+    except Exception:
+        pass
+    return sess
 
 
 def _material_of(sess):
@@ -508,6 +515,11 @@ def total_of(sess):
 def add_answer(sess, question, answer):
     sess["history"].append({"q": question, "a": answer or ""})
     sess["ts"] = time.time()
+    try:
+        import defense_log
+        defense_log.log_answer(sess, len(sess["history"]) - 1, question, answer)
+    except Exception:
+        pass
     if len(sess["history"]) >= total_of(sess):
         sess["done"] = True
 
@@ -545,6 +557,12 @@ def prefetch_diagnosis(sess, index, cfg=None, user_key="", timeout=90):
             if d:
                 sess.setdefault("diagnosis", {})[key] = d
             (sess.get("diag_jobs") or {}).pop(key, None)
+        if d:
+            try:
+                import defense_log
+                defense_log.log_diagnosis(sess, int(key), d)
+            except Exception:
+                pass
 
     fut.add_done_callback(done)
     return True
@@ -602,6 +620,11 @@ def prefetch_explain(sess, index, question, cfg=None, user_key="", timeout=180):
             if r.get("ok"):
                 with _LOCK:
                     sess.setdefault("explain", {})[key] = r
+                try:
+                    import defense_log
+                    defense_log.log_explain(sess, int(key), r)
+                except Exception:
+                    pass
         except Exception as e:
             print(f"[defense] 预生成参考答案失败: {type(e).__name__}",
                   file=__import__("sys").stderr)
@@ -659,6 +682,11 @@ def explain(sess, index, cfg=None, user_key="", timeout=150):
         kb_id=sess.get("kb_id") or "")
     if r.get("ok"):
         cache[key] = r
+        try:
+            import defense_log
+            defense_log.log_explain(sess, index, r)
+        except Exception:
+            pass
     return r
 
 
@@ -690,6 +718,11 @@ def make_report(sess, cfg=None, user_key="", timeout=180):
     r["asked_pages"] = sorted(sess.get("asked_pages") or [])
     r["started"] = sess.get("started", "")
     r["duration"] = int(time.time() - (sess.get("ts") or time.time())) if sess.get("ts") else 0
+    try:
+        import defense_log
+        defense_log.log_report(sess, r)
+    except Exception:
+        pass
     return r
 
 
@@ -717,4 +750,9 @@ def make_analysis(sess, cfg=None, user_key="", timeout=180):
     if r.get("ok"):
         with _LOCK:
             sess["analysis"] = r
+        try:
+            import defense_log
+            defense_log.log_analysis(sess, r)
+        except Exception:
+            pass
     return r

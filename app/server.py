@@ -22,7 +22,7 @@ from pydantic import BaseModel
 APP_DIR = Path(__file__).parent
 sys.path.insert(0, str(APP_DIR))
 import indexer, kb, llm, auth, fallback, planner, users, qa_log, cache, imgserve, mailer, system_settings
-import module_router, kb_dedupe
+import module_router, kb_dedupe, defense_log
 import feedback_store
 import eval_store
 import kb_weights
@@ -1287,6 +1287,28 @@ def api_qa_logs(request: Request, days: int = 7, limit: int = 200):
     if not users.is_admin(u):
         rows = [r for r in rows if r.get("uid") == u.get("id")]
     return {"ok": True, "logs": rows}
+
+
+@app.get("/api/admin/records/qa")
+def admin_records_qa(request: Request, days: int = 30, page: int = 1,
+                     page_size: int = 15, q: str = "", uid: str = "", kb: str = ""):
+    """管理员：详细用户问答记录（含完整回答与引用）。"""
+    _u, err = _require_admin(request)
+    if err:
+        return err
+    return {"ok": True, **qa_log.query(days=days, page=page, page_size=page_size,
+                                       q=q, uid=uid, kb=kb)}
+
+
+@app.get("/api/admin/records/defense")
+def admin_records_defense(request: Request, days: int = 30, page: int = 1,
+                          page_size: int = 15, q: str = "", uid: str = ""):
+    """管理员：详细模拟答辩记录（逐题 Q/A、参考答案、诊断、报告）。"""
+    _u, err = _require_admin(request)
+    if err:
+        return err
+    return {"ok": True, **defense_log.query(days=days, page=page, page_size=page_size,
+                                            q=q, uid=uid)}
 
 
 # ---------------- API: 用户管理(仅管理员) ----------------
@@ -5178,7 +5200,13 @@ async def defense_start(request: Request):
         kb_id = defense_coach.manual_kb_id()
     difficulty = str(body.get("difficulty") or "basic")
     sess = defense_api.new_session("anon", meta, mode=mode, total=total,
-                                   kb_id=kb_id, difficulty=difficulty)
+                                   kb_id=kb_id, difficulty=difficulty,
+                                   user=_current_user(request))
+    try:
+        _kb = indexer.get_kb(kb_id) if kb_id else None
+        if _kb: sess["kb_name"] = _kb.get("name") or ""
+    except Exception:
+        pass
     q, err = await _run_blocking(defense_api.make_first_question, sess,
                                  cfg=_apply_thinking_choice(
                                      _cfg_with_user_key(request), body.get("thinking")),
@@ -5240,7 +5268,8 @@ async def defense_start_keywords(request: Request):
     sess = defense_api.new_session(
         "anon", meta, mode=mode, total=total, kb_id=kb_id,
         difficulty=difficulty, material=material, keywords=keywords,
-        source="keywords")
+        source="keywords", user=u)
+    sess["kb_name"] = kb_name
     q, err = await _run_blocking(defense_api.make_first_question, sess,
                                  cfg=_apply_thinking_choice(
                                      _cfg_with_user_key(request), body.get("thinking")),
