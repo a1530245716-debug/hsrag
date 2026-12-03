@@ -200,7 +200,7 @@ def stats(days=7, uid=None):
     }
 
 
-def query(days=30, page=1, page_size=15, q="", uid="", kb=""):
+def query(days=30, page=1, page_size=15, q="", uid="", kb="", vote=0):
     """管理员详细问答记录：分页、可按问题/用户/知识库筛选。"""
     asks, fbs = [], {}
     for r in _iter(days):
@@ -223,6 +223,8 @@ def query(days=30, page=1, page_size=15, q="", uid="", kb=""):
         fb = fbs.get(a.get("id")) or {}
         item["vote"] = fb.get("vote")
         item["fb_comment"] = fb.get("comment", "")
+        if vote in (1, -1) and item.get("vote") != vote:
+            continue
         out.append(item)
     out.sort(key=lambda x: x.get("ts", 0), reverse=True)
     total = len(out)

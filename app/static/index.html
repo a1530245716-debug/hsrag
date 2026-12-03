@@ -724,6 +724,9 @@
       <select id="recDays" onchange="REC_DAYS=this.value;REC_PAGE=1;loadRecords()" style="padding:6px 8px;border:1px solid var(--line);border-radius:6px;font-size:12.5px">
         <option value="7">最近 7 天</option><option value="30" selected>最近 30 天</option><option value="90">最近 90 天</option>
       </select>
+      <select id="recVote" onchange="REC_PAGE=1;loadRecords()" style="padding:6px 8px;border:1px solid var(--line);border-radius:6px;font-size:12.5px">
+        <option value="0">全部反馈</option><option value="-1">👎 只看点踩</option><option value="1">👍 只看点赞</option>
+      </select>
       <input id="recQ" type="text" placeholder="搜索问题 / 回答 / 用户…" onkeydown="if(event.key==='Enter'){REC_Q=this.value;REC_PAGE=1;loadRecords()}"
              style="flex:1;min-width:180px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;font-size:12.5px">
       <button class="btn" onclick="REC_Q=$('#recQ').value;REC_PAGE=1;loadRecords()">搜索</button>
@@ -2545,7 +2548,7 @@ function recKbName(id){
 function openRecords(){ openHub('records'); }
 function switchRecType(type){
   REC_TYPE = (type === 'defense') ? 'defense' : 'qa';
-  REC_PAGE = 1;
+  REC_PAGE = 1; REC_ITEMS = []; REC_TOTAL = 0;
   document.querySelectorAll('#recordsModal .qtab').forEach(b => b.classList.toggle('on', b.dataset.rec === REC_TYPE));
   loadRecords();
 }
@@ -2557,14 +2560,17 @@ async function loadRecords(){
   if (pager) pager.innerHTML = '';
   const days = $('#recDays') ? $('#recDays').value : REC_DAYS;
   const q = $('#recQ') ? $('#recQ').value.trim() : REC_Q;
+  const reqType = REC_TYPE;
   REC_DAYS = days; REC_Q = q;
   try{
-    const d = await api('/api/admin/records/' + (REC_TYPE === 'defense' ? 'defense' : 'qa') +
-      '?days=' + encodeURIComponent(days) + '&page=' + REC_PAGE + '&page_size=15&q=' + encodeURIComponent(q));
+    const d = await api('/api/admin/records/' + (reqType === 'defense' ? 'defense' : 'qa') +
+      '?days=' + encodeURIComponent(days) + '&page=' + REC_PAGE + '&page_size=15&q=' + encodeURIComponent(q) +
+      '&vote=' + encodeURIComponent(($('#recVote') || {}).value || 0));
+    if (REC_TYPE !== reqType) return;   // 用户已经切到另一个标签，丢弃过期响应
     if (!d || !d.ok){ box.innerHTML = '<div style="padding:18px;color:#b91c1c">⚠️ ' + esc((d && d.msg) || '加载失败') + '</div>'; return; }
     REC_ITEMS = d.items || []; REC_TOTAL = d.total || 0;
     renderRecords();
-  }catch(e){ box.innerHTML = '<div style="padding:18px;color:#b91c1c">⚠️ ' + esc(e.message || '加载失败') + '</div>'; }
+  }catch(e){ if (REC_TYPE === reqType) box.innerHTML = '<div style="padding:18px;color:#b91c1c">⚠️ ' + esc(e.message || '加载失败') + '</div>'; }
 }
 function renderRecords(){
   const box = $('#recordsList'), pager = $('#recordsPager'), sum = $('#recSummary');
@@ -2603,6 +2609,68 @@ function recPretty(obj){
   if (typeof obj === 'string') return obj;
   try{ return JSON.stringify(obj, null, 2); }catch(e){ return String(obj); }
 }
+function recNum(v, dflt){
+  const n = Number(v);
+  return Number.isFinite(n) ? n : (dflt == null ? '' : dflt);
+}
+function recListBlock(title, arr){
+  if (!Array.isArray(arr) || !arr.length) return '';
+  return '<div style="margin:8px 0"><b>' + title + '：</b><ul style="margin:4px 0 0 18px;padding:0">' +
+    arr.map(x => '<li style="white-space:pre-wrap">' + esc(String(x)) + '</li>').join('') + '</ul></div>';
+}
+function renderDefenseReport(r){
+  if (!r || typeof r !== 'object') return '<div style="color:var(--muted)">暂无评分报告</div>';
+  let out = '';
+  if (r.total != null || r.grade || r.advice){
+    out += '<div class="box" style="margin:8px 0">' +
+      '<b>总分：</b>' + esc(recNum(r.total, 0)) + ' / ' + esc(recNum(r.full, 100)) +
+      (r.grade ? ' · <b>等级：</b>' + esc(r.grade) : '') + '</div>';
+  }
+  const items = Array.isArray(r.items) ? r.items : [];
+  if (items.length){
+    out += '<div style="margin:8px 0"><b>逐题评分：</b></div>';
+    items.forEach((x) => {
+      const no = x.no != null ? x.no : '';
+      const sc = x.score != null ? x.score : (x.raw_score != null ? x.raw_score : '');
+      out += '<div style="border-top:1px solid var(--line);padding:8px 0">' +
+        '<div><b>第 ' + esc(no) + ' 题</b>' + (sc !== '' ? ' · <span style="color:#1d4ed8">' + esc(sc) + ' 分</span>' : '') + '</div>' +
+        (x.question ? '<div style="margin:3px 0"><b>问：</b><span style="white-space:pre-wrap">' + esc(x.question) + '</span></div>' : '') +
+        (x.comment ? '<div style="margin:3px 0;color:#92400e"><b>点评：</b><span style="white-space:pre-wrap">' + esc(x.comment) + '</span></div>' : '') +
+        '</div>';
+    });
+  }
+  out += recListBlock('优点', r.strengths);
+  out += recListBlock('不足', r.gaps);
+  out += recListBlock('误区', r.misconceptions);
+  if (r.advice) out += '<div style="margin:8px 0"><b>建议：</b><span style="white-space:pre-wrap">' + esc(r.advice) + '</span></div>';
+  if (!out) out = '<div style="color:var(--muted)">这份报告没有结构化评分内容</div>';
+  return out;
+}
+function renderDefenseAnalysis(a){
+  if (!a || typeof a !== 'object' || !Object.keys(a).length){
+    return '<div style="color:var(--muted)">暂无逐题解析</div>';
+  }
+  let out = '';
+  if (a.overall || a.summary || a.comment) {
+    out += '<div style="margin:8px 0"><b>总体评价：</b><span style="white-space:pre-wrap">' +
+      esc(a.overall || a.summary || a.comment) + '</span></div>';
+  }
+  if (Array.isArray(a.items) && a.items.length){
+    a.items.forEach((x, i) => {
+      out += '<div style="border-top:1px solid var(--line);padding:8px 0">' +
+        '<div><b>第 ' + esc(x.no != null ? x.no : (i + 1)) + ' 题</b>' +
+        (x.score != null ? ' · ' + esc(x.score) + ' 分' : '') + '</div>' +
+        (x.question ? '<div style="margin:3px 0"><b>问：</b><span style="white-space:pre-wrap">' + esc(x.question) + '</span></div>' : '') +
+        (x.comment || x.analysis ? '<div style="margin:3px 0"><b>解析：</b><span style="white-space:pre-wrap">' + esc(x.comment || x.analysis) + '</span></div>' : '') +
+        '</div>';
+    });
+  }
+  const lists = [['优点', a.strengths], ['不足', a.gaps], ['误区', a.misconceptions]];
+  lists.forEach(([name, arr]) => { out += recListBlock(name, arr); });
+  if (a.advice) out += '<div style="margin:8px 0"><b>建议：</b><span style="white-space:pre-wrap">' + esc(a.advice) + '</span></div>';
+  return out || '<div style="color:var(--muted)">暂无结构化逐题解析</div>';
+}
+
 function showRecDetail(i){
   const it = REC_ITEMS[i]; if (!it) return;
   const body = $('#recDetailBody'), title = $('#recDetailTitle');
@@ -2624,8 +2692,8 @@ function showRecDetail(i){
         (qa.diagnosis ? '<div style="margin:4px 0;color:#92400e"><b>诊断：</b><span style="white-space:pre-wrap">' + esc(qa.diagnosis) + '</span></div>' : '') +
         '</div>';
     });
-    if (it.report) h += '<div style="border-top:1px solid var(--line);padding:9px 0"><b>评分报告：</b><pre style="white-space:pre-wrap;font-size:12px">' + esc(recPretty(it.report)) + '</pre></div>';
-    if (it.analysis) h += '<div style="border-top:1px solid var(--line);padding:9px 0"><b>逐题解析：</b><pre style="white-space:pre-wrap;font-size:12px">' + esc(recPretty(it.analysis)) + '</pre></div>';
+    if (it.report) h += '<div style="border-top:1px solid var(--line);padding:9px 0"><b>评分报告：</b>' + renderDefenseReport(it.report) + '</div>';
+    if (it.analysis) h += '<div style="border-top:1px solid var(--line);padding:9px 0"><b>逐题解析：</b>' + renderDefenseAnalysis(it.analysis) + '</div>';
   } else {
     if (title) title.textContent = '💬 用户问答详情';
     h += '<div class="box" style="margin-bottom:10px"><b>用户：</b>' + esc(it.user || '匿名') +

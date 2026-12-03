@@ -1291,13 +1291,14 @@ def api_qa_logs(request: Request, days: int = 7, limit: int = 200):
 
 @app.get("/api/admin/records/qa")
 def admin_records_qa(request: Request, days: int = 30, page: int = 1,
-                     page_size: int = 15, q: str = "", uid: str = "", kb: str = ""):
+                     page_size: int = 15, q: str = "", uid: str = "", kb: str = "",
+                     vote: int = 0):
     """管理员：详细用户问答记录（含完整回答与引用）。"""
     _u, err = _require_admin(request)
     if err:
         return err
     return {"ok": True, **qa_log.query(days=days, page=page, page_size=page_size,
-                                       q=q, uid=uid, kb=kb)}
+                                       q=q, uid=uid, kb=kb, vote=vote)}
 
 
 @app.get("/api/admin/records/defense")
@@ -3477,6 +3478,8 @@ def kb_ask(kb_id: str, body: AskIn, request: Request):
     hist = body.history or []
     rw = planner.rewrite_query(q, hist, cfg=cfg)
     q_eff = rw["q"] if rw["rewritten"] else q
+    if _is_list_question(q_eff):
+        top_k = max(top_k, min(12, top_k * 2))
     mods = module_router.detect_modules(q_eff) or module_router.detect_modules(q)
     # 查询规划: 模糊/复合问题 → 拆成多个子查询, 多路检索后合并去重(原问题保底一路)
     plan_ = planner.plan_queries(q_eff, cfg=cfg)
@@ -3778,6 +3781,16 @@ _IMG_HINT = ("\n【关于附图】用户这次贴了图片，通常是现场截�
 
 
 # 清单类问题的识别词 + 具体包名特征(用于把含包清单的片段提前, 避免长上下文里被忽略)
+_LIST_QUERY_PATTERNS = ("有什么服务", "有哪些服务", "服务有哪些", "有什么功能", "有哪些功能",
+                         "功能有哪些", "包含哪些", "包括哪些", "哪些包", "什么包",
+                         "哪些文件", "清单", "要准备", "需要准备")
+
+
+def _is_list_question(q):
+    s = (q or "").strip().lower()
+    return bool(s) and any(k in s for k in _LIST_QUERY_PATTERNS)
+
+
 _LIST_Q = ("哪些包", "什么包", "哪些文件", "清单", "有哪些", "包含哪些", "要准备", "需要准备",
            "哪些组件", "哪些节点", "哪些服务", "包列表")
 _PKG_MARKS = (".zip", ".jar", ".tar", ".gz", ".war", ".rpm", ".bin", ".iso", ".7z")
@@ -3867,7 +3880,7 @@ def _build_ask_context(sources, q, history=None, answer_len="normal", images=Non
     for i, s in enumerate(sources, 1):
         # 用完整文本(而非 200 字短版)喂模型, 保证包名/清单不被截断
         ctx.append(f"[片段{i}] 来源:{s['path']}\n{s.get('text_full') or s['text']}")
-    context = "\n\n".join(ctx[:8])
+    context = "\n\n".join(ctx[:12] if _is_list_question(q) else ctx[:8])
     user_msg = f"【文档片段】\n{context}\n\n【问题】{q}\n\n请基于以上片段回答。"
 
     msgs = []
@@ -4192,6 +4205,8 @@ async def _run_ask_stream(kb_id, body, request, kb_, _json, on_finish=None):
         # 多轮: 依赖上文的追问 → 先改写成独立问题
         rw = planner.rewrite_query(q, hist, cfg=cfg)
         q_eff = rw["q"] if rw["rewritten"] else q
+        if _is_list_question(q_eff):
+            topk_ = max(topk_, min(12, topk_ * 2))
         mods = module_router.detect_modules(q_eff) or mods
         if rw["rewritten"]:
             yield sse("rewrite", {"q": q_eff, "original": q,
